@@ -431,6 +431,12 @@ header{position:relative}
 .svcrow{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line);font-weight:700}
 .svcrow:last-child{border-bottom:0}
 @media(max-width:520px){.svcpick{grid-template-columns:repeat(2,1fr)}.svc{padding:10px 6px;font-size:.92rem}}
+
+.nxcard{margin-bottom:16px;border-color:#5f7fe0}
+.nxform{display:grid;grid-template-columns:2fr 1fr;gap:10px;align-items:center}
+.nxform .nxrep{font-weight:700;color:var(--muted);display:flex;gap:8px;align-items:center;font-size:.9rem}
+.nxform .nxrep input{width:20px;height:20px;accent-color:#7440b0}
+@media(max-width:640px){.nxform{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -893,7 +899,7 @@ function rResumen(){
 /* ===== PLAN DEUDAS ===== */
 function fixedItems(){
   const key=K();
-  return [...S.fixed.map(f=>({link:'fix:'+f.id,e:f.e,n:f.name,plan:num(f.amount),cat:'fijos',s:f.dia?'Vence el '+f.dia+' de '+mShort():'Gasto fijo'})),
+  return [...S.fixed.filter(f=>(!f.desde||key>=f.desde)&&(!f.solo||key===f.desde)).map(f=>({link:'fix:'+f.id,e:f.e,n:f.name,plan:num(f.amount),cat:'fijos',s:f.dia?'Vence el '+f.dia+' de '+mShort():'Gasto fijo'})),
     ...S.credits.filter(c=>(c.fijo||(!cs(c).setup&&num(c.cuota)>0&&!c.libre))&&(!cs(c).done||linked('cred:'+c.id,key))).map(c=>({link:'cred:'+c.id,e:c.e,n:c.name,plan:num(c.cuota),cat:'creditos',s:c.mesIni?cuotaInfo(c).txt:'Cuota mensual'}))]
     .map(r=>{const f=S.fixed.find(x=>'fix:'+x.id===r.link);
       if(f&&f.subs&&f.subs.length){
@@ -1220,8 +1226,19 @@ function rMetas(){
 
 /* ===== AJUSTES ===== */
 function rAjustes(){
+  const nx=ym(addMonths(new Date(now.getFullYear(),now.getMonth(),1),1)),nxD=new Date(+nx.slice(0,4),+nx.slice(5)-1,1),nxName=mName(nxD,{month:'long'}).toLowerCase();
+  const prox=S.fixed.filter(f=>f.desde&&f.desde>=nx).sort((a,b)=>a.desde.localeCompare(b.desde));
   return `<span class="label first">Ajustes</span>
-  <div class="grid two">
+  <div class="card nxcard"><h3>🗓️ Gastos nuevos para ${nxName} <small>se suman a tus gastos fijos desde ese mes</small></h3>
+    <div class="nxform">
+      <input class="field" id="nxN" placeholder="¿Qué gasto es? Ej: Depilación">
+      <input class="field mi" id="nxA" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="$ 0" aria-label="Valor">
+      <label class="nxrep"><input type="checkbox" id="nxR" checked> Se repite cada mes</label>
+      <button class="add sm" data-action="add-next" data-mes="${nx}">+ Agregar a ${nxName}</button>
+    </div>
+    ${prox.length?prox.map(f=>{const d=new Date(+f.desde.slice(0,4),+f.desde.slice(5)-1,1);return `<div class="tx"><div class="em">${esc(f.e)}</div><div class="info"><b>${esc(f.name)}</b><span>${f.solo?'Solo en ':'Desde '}${esc(mName(d,{month:'long',year:'numeric'}).toLowerCase())}${f.solo?'':' · cada mes'}</span></div><div class="amt">${money(num(f.amount))}</div><div><button class="mini" data-action="edit-fix" data-id="${f.id}" title="Editar">✏️</button><button class="mini" data-action="del-next" data-id="${f.id}" title="Quitar">🗑️</button></div></div>`}).join(''):`<p class="note" style="margin-top:10px">Aún no tienes gastos nuevos para ${nxName}.</p>`}
+  </div>
+  <div class="grid two" style="margin-top:16px">
   <div class="card"><h3>Para ti</h3>
     <div class="setrow"><div><b>Tu nombre</b><p>Para saludarte</p></div><input class="field" style="max-width:190px" id="sName" value="${esc(S.settings.name)}" placeholder="Tu nombre"></div>
     <div class="setrow"><div><b>Moneda</b></div><select class="field" style="max-width:190px" id="sCur">${['COP','USD','EUR','MXN'].map(c=>`<option ${S.settings.currency===c?'selected':''}>${c}</option>`).join('')}</select></div>
@@ -1390,6 +1407,9 @@ document.addEventListener('click',e=>{
       const nx=SL.f.subs.find(x=>!linked('fix:'+SL.f.id+':'+x.id,key));if(nx)svcSel=nx.id;
       save();render();toast(SL.sb.n+(prev?' actualizado: ':' pagado: ')+money(v)+' ✓');break}
     case 'gpane':gPane=b.dataset.v;render();break;
+    case 'add-next':{const n=$('#nxN').value.trim(),v=num($('#nxA').value);if(!n){toast('Escribe qué gasto es');$('#nxN').focus();return}if(!(v>0)){toast('Escribe cuánto es');$('#nxA').focus();return}
+      const o={id:uid(),name:n,e:'🆕',amount:v,desde:b.dataset.mes};if(!$('#nxR').checked)o.solo=true;S.fixed.push(o);save();render();toast(n+' agregado para el próximo mes ✓');break}
+    case 'del-next':arm(b,()=>{S.fixed=S.fixed.filter(x=>x.id!==id);save();render();toast('Quitado')});break;
     case 'dpane':dPane=b.dataset.v;render();break;
     case 'plan-pay':{const c=cred(),s2=cs(c),inp=document.querySelector(`[data-dreal="${id}"]`),v=inp&&inp.value.trim()?num(inp.value):num(b.dataset.v);
       if(!(v>0)){toast('Escribe cuánto pagaste');return}
